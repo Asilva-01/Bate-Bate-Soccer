@@ -15,6 +15,7 @@ const CAMERA_STORAGE_KEY = 'bate-bate-soccer:camera';
 const BALL_CAM_STORAGE_KEY = 'bate-bate-soccer:ball-cam';
 const HAPTICS_STORAGE_KEY = 'bate-bate-soccer:haptics';
 const TOUCH_MODE_STORAGE_KEY = 'bate-bate-soccer:touch-mode';
+const SOUND_STORAGE_KEY = 'bate-bate-soccer:sound';
 const CAMERA_LABELS: Record<CameraPreset, string> = { perto: 'Perto', alta: 'Alta' };
 const TOUCH_MODE_LABELS: Record<TouchStickMode, string> = { aim: 'Apontar', steer: 'Volante' };
 const IDLE_STICK = { pointerId: -1, base: { x: 0, y: 0 } as Point };
@@ -38,6 +39,25 @@ function loadHapticsEnabled(): boolean {
     // Sem armazenamento: vibração ligada por padrão.
   }
   return true;
+}
+
+function loadSoundEnabled(): boolean {
+  try {
+    const stored = window.localStorage.getItem(SOUND_STORAGE_KEY);
+    if (stored === '0') return false;
+    if (stored === '1') return true;
+  } catch {
+    // Sem armazenamento: som ligado por padrão.
+  }
+  return true;
+}
+
+function persistSoundEnabled(value: boolean) {
+  try {
+    window.localStorage.setItem(SOUND_STORAGE_KEY, value ? '1' : '0');
+  } catch {
+    // Sem armazenamento: a escolha vale só nesta sessão.
+  }
 }
 
 function loadTouchMode(): TouchStickMode {
@@ -103,10 +123,13 @@ export default function App() {
   const [cameraMode, setCameraMode] = useState<CameraMode>(loadCameraMode);
   const [touchMode, setTouchMode] = useState<TouchStickMode>(loadTouchMode);
   const touchStick = useRef(createTouchStickLive(touchMode));
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(loadSoundEnabled);
   const [audioReady, setAudioReady] = useState(false);
   const [audioError, setAudioError] = useState(false);
   const audio = useRef<AudioPlayer | null>(null);
+  const soundPref = useRef(sound);
+  const audioUnlocked = useRef(false);
+  soundPref.current = sound;
   const portrait = useMediaQuery('(pointer: coarse) and (orientation: portrait)');
   const playing = !menu;
   const rotateBlocked = playing && portrait;
@@ -256,6 +279,10 @@ export default function App() {
   }, []);
   useEffect(() => {
     void audio.current?.setScene(menu ? 'menu' : 'match');
+    if (audioReady && audioUnlocked.current && soundPref.current) {
+      setAudioError(false);
+      void audio.current?.setEnabled(true).then((on) => { if (!on) setSound(false); }).catch(() => { setSound(false); setAudioError(true); });
+    }
   }, [menu, audioReady]);
 
   useEffect(() => {
@@ -392,6 +419,12 @@ export default function App() {
     setRound(1);
     setSession((current) => current + 1);
     setMenu(false);
+    audioUnlocked.current = true;
+    void audio.current?.setScene('match');
+    if (soundPref.current) {
+      setAudioError(false);
+      void audio.current?.setEnabled(true).then((on) => { if (!on) setSound(false); }).catch(() => { setSound(false); setAudioError(true); });
+    }
     focusGame();
   };
   const openMenu = () => {
@@ -426,7 +459,18 @@ export default function App() {
   };
   const toggleSound = () => {
     setAudioError(false);
-    void audio.current?.toggle().then(setSound).catch(() => { setSound(false); setAudioError(true); });
+    if (sound) {
+      setSound(false);
+      persistSoundEnabled(false);
+      void audio.current?.setEnabled(false);
+      return;
+    }
+    audioUnlocked.current = true;
+    void audio.current?.setEnabled(true).then((on) => {
+      setSound(on);
+      if (on) persistSoundEnabled(true);
+      else setAudioError(true);
+    }).catch(() => { setSound(false); setAudioError(true); });
   };
   const toggleHaptics = () => {
     const next = !hapticsEnabled.current;
@@ -446,7 +490,7 @@ export default function App() {
       ))}
     </div>
   );
-  const soundLabel = sound ? '♫ SOM LIGADO' : audioReady ? '♫ LIGAR SOM' : 'CARREGANDO SOM…';
+  const soundLabel = !audioReady ? 'CARREGANDO SOM…' : sound ? '♫ DESLIGAR SOM' : '♫ LIGAR SOM';
   const levelLabel = difficulty === 'easy' ? 'FÁCIL' : difficulty === 'medium' ? 'MÉDIO' : 'DIFÍCIL';
   const shellStyle = { ['--stick-radius' as string]: `${TOUCH.stick.radiusPx}px`, ['--primary-button' as string]: `${TOUCH.primaryButtonPx}px`, ['--secondary-button' as string]: `${TOUCH.secondaryButtonPx}px`, ['--small-button' as string]: `${TOUCH.smallButtonPx}px`, ['--hud-height' as string]: `${TOUCH.hudHeightPx}px`, ['--edge-margin' as string]: `${TOUCH.edgeMarginPx}px`, ['--stick-zone-width' as string]: `${TOUCH.stick.zoneWidthFraction * 100}%` };
 
