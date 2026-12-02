@@ -197,3 +197,60 @@ test('falha de fetch não lança erro e os efeitos continuam', async () => {
   expect(oscillators.length).toBeGreaterThan(0);
   audio.dispose();
 });
+
+test('setEnabled(true) liga o som sem usar o toggle', async () => {
+  const audio = createAudio();
+  await expect(audio.setEnabled(true)).resolves.toBe(true);
+  expect(fetchedUrls()).toContain(audioUrl(AUDIO_FILES.menu));
+  const music = sources.find((source) => source.loop);
+  expect(music?.start).toHaveBeenCalled();
+  expect(context.resume).toHaveBeenCalled();
+  audio.dispose();
+});
+
+test('setEnabled(true) de novo só retoma e não reinicia a faixa', async () => {
+  const audio = createAudio();
+  await audio.setEnabled(true);
+  const started = sources.filter((source) => source.loop).length;
+  const resumes = context.resume.mock.calls.length;
+  await expect(audio.setEnabled(true)).resolves.toBe(true);
+  expect(sources.filter((source) => source.loop)).toHaveLength(started);
+  expect(context.resume.mock.calls.length).toBe(resumes);
+  audio.dispose();
+});
+
+test('setEnabled(false) desliga; chamar de novo não quebra', async () => {
+  const audio = createAudio();
+  await audio.setEnabled(true);
+  const music = sources.find((source) => source.loop);
+  await expect(audio.setEnabled(false)).resolves.toBe(false);
+  expect(music?.stop).toHaveBeenCalled();
+  const stops = music?.stop.mock.calls.length ?? 0;
+  await expect(audio.setEnabled(false)).resolves.toBe(false);
+  expect(music?.stop.mock.calls.length).toBe(stops);
+  audio.sound('kick');
+  expect(oscillators).toHaveLength(0);
+  audio.dispose();
+});
+
+test('setEnabled(true) depois de setScene(match) toca a faixa da partida', async () => {
+  const audio = createAudio();
+  await audio.setScene('match');
+  expect(fetchMock).not.toHaveBeenCalled();
+  await audio.setEnabled(true);
+  expect(fetchedUrls()[0]).toBe(audioUrl(AUDIO_FILES.match[0]));
+  const music = sources.find((source) => source.loop);
+  expect(music?.start).toHaveBeenCalled();
+  audio.dispose();
+});
+
+test('setEnabled(true) retoma o contexto se estiver suspenso', async () => {
+  const audio = createAudio();
+  await audio.setEnabled(true);
+  context.state = 'suspended';
+  const resumes = context.resume.mock.calls.length;
+  await expect(audio.setEnabled(true)).resolves.toBe(true);
+  expect(context.resume.mock.calls.length).toBeGreaterThan(resumes);
+  audio.dispose();
+});
+

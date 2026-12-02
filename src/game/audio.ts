@@ -223,14 +223,21 @@ export function createAudio() {
   document.addEventListener('visibilitychange', onVisibility);
 
   return {
-    async toggle() {
-      enabled = !enabled;
-      const currentGeneration = ++generation;
-      if (!enabled) {
+    async setEnabled(on: boolean) {
+      if (!on) {
+        if (!enabled) return false;
+        enabled = false;
+        generation += 1;
         stopAllMusic();
         if (masterGain && context) masterGain.gain.setValueAtTime(0, context.currentTime);
         return false;
       }
+      if (enabled) {
+        if (context && context.state !== 'running') await context.resume();
+        return true;
+      }
+      enabled = true;
+      const currentGeneration = ++generation;
       try {
         context ??= new AudioContext();
         ensureGraph();
@@ -250,6 +257,9 @@ export function createAudio() {
         if (currentGeneration === generation) enabled = false;
         throw error;
       }
+    },
+    async toggle() {
+      return this.setEnabled(!enabled);
     },
     async setScene(next: AudioScene) {
       const advanceMatch = next === 'match' && scene !== 'match';
